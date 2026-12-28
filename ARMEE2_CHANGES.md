@@ -71,9 +71,9 @@ Measured on Odroid N2 using *NASCAR Thunder 2004 (USA)* (`SLUS-20824`, 3D demo r
 - Small `GSDeviceVK.cpp` parity update.
 
 ### 5. Texture Cache & Hash Cache (`pcsx2/GS/Renderers/HW/GSTextureCache.cpp`, `GSRendererHW.cpp`)
-- 4-way parallel CRC32 texture hashing with prefetching and `PCEE2_FAST_HASH` support.
+- 4-way parallel CRC32 texture hashing with prefetching and `ARMEE2_FAST_HASH` support.
 - `AgeHashCache()` hitch reduction: replaced full $O(N \log N)$ `std::sort` with **`std::partial_sort`**, and capped normal overflow evictions at **16 textures/frame** (unlimited if over byte limit).
-- Tuned defaults to `MAX_HASH_CACHE_SIZE = 1200` and `MAX_HASH_CACHE_BYTES = 512 MB` (`640 MB` kill threshold in `GSRendererHW.cpp`), overridable via `PCEE2_HC_SIZE`, `PCEE2_HC_AGE`, and `PCEE2_HC_MB`.
+- Tuned defaults to `MAX_HASH_CACHE_SIZE = 1200` and `MAX_HASH_CACHE_BYTES = 512 MB` (`640 MB` kill threshold in `GSRendererHW.cpp`), overridable via `ARMEE2_HC_SIZE`, `ARMEE2_HC_AGE`, and `ARMEE2_HC_MB`.
 
 ### 6. IPU / FMV NEON Acceleration (`pcsx2/IPU/`)
 - Full ARM64 NEON 8×8 `IDCT_Block` (`transpose8x8` + `int32x4_t` butterflies + `vshrn_n_s32`) and NEON `IDCT_Copy` (`vqmovun_s16`).
@@ -84,8 +84,8 @@ Measured on Odroid N2 using *NASCAR Thunder 2004 (USA)* (`SLUS-20824`, 3D demo r
 - Offloaded `spu2MixCoreBody` to a dedicated **`SPU2Worker`** thread (2048-slot lock-free SPSC ring, pinned to a LITTLE/A53 core on big.LITTLE SoCs) with `SPU2SyncMixWorker()` safety barriers on KeyOn/KeyOff/register/freeze/reset/close paths.
 - Fast-skipped stopped/silent voices when `!IRQEnable`, replaced 14× `udiv` in `Reverb.cpp` with 1× modulo + inline wrap, and unchecked `ADSR` phase lookup.
 
-### 8. Platform, Core Options & Build (`cmake/BuildParameters.cmake`, `pcsx2/VMManager.cpp`, `pcee2-libretro/`)
-- Topology-aware ARM64 thread pinning (`Pcee2PinThreadForRole`: pins `EE`, `MTVU`, `GLWorker`, `GS/RetroArch`, and `SPU2Worker` appropriately across 6-core big.LITTLE topologies like S922X).
+### 8. Platform, Core Options & Build (`cmake/BuildParameters.cmake`, `pcsx2/VMManager.cpp`, `armee2-libretro/`)
+- Topology-aware ARM64 thread pinning (`Armee2PinThreadForRole`: pins `EE`, `MTVU`, `GLWorker`, `GS/RetroArch`, and `SPU2Worker` appropriately across 6-core big.LITTLE topologies like S922X).
 - Updated and wired all 61 libretro core options in `libretro_core_options.h` and `Libretro.cpp`.
 - Portable Linux ARM64 default restored to **`-march=armv8-a -moutline-atomics`** in `cmake/BuildParameters.cmake`; pass `-DARMEE2_ARM64_CPU=cortex-a73` (or another CPU) to build board-tuned binaries with inline LL/SC atomics.
 
@@ -115,4 +115,4 @@ cmake -S . -B build-n2 -G Ninja \
   -DENABLE_LIBRETRO=ON -DENABLE_QT_UI=OFF -DUSE_OPENGL=ON -DUSE_VULKAN=ON -DENABLE_TESTS=OFF
 cmake --build build-n2 -j$(nproc)
 ```
-Optional: add Clang IR PGO via `-DCMAKE_C_FLAGS="-fprofile-use=/path/to/pcee2.profdata ..."` and matching `CMAKE_CXX_FLAGS` / `CMAKE_SHARED_LINKER_FLAGS`.
+Optional: add Clang IR PGO via `-DCMAKE_C_FLAGS="-fprofile-use=/path/to/armee2.profdata ..."` and matching `CMAKE_CXX_FLAGS` / `CMAKE_SHARED_LINKER_FLAGS`.
