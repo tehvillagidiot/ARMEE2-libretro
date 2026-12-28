@@ -15,18 +15,19 @@ Measured on Odroid N2 using *NASCAR Thunder 2004 (USA)* (`SLUS-20824`, 3D demo r
 
 | Workload | Clean Upstream Base (`e59d989`) | ARMEE2 Generic (`-march=armv8-a`, no PGO) | ARMEE2 Targeted (`cortex-a73` + PGO) | Improvement ("up to") |
 | --- | --- | --- | --- | --- |
-| **3D Demo FPS** | `7.22–9.01 FPS` (`12–15%`)* | **`50.88–51.56 FPS`** (`85–86%`) | **`55.24–56.26 FPS`** (`92–94%`) | **Up to `6.2×–7.8×` FPS** |
-| **3D Demo Frame Avg** | `110.97–138.50 ms` | `~19.4–19.7 ms` | **`~17.8–18.1 ms`** | **Up to −87% frame time** |
-| **EE Thread Time** (`CPU Thread`) | `37.13–43.07 ms` | `16.40 ms` | **`15.40–15.73 ms`** | **Up to −64% EE time** |
-| **GS Thread Time** | `88.47–116.28 ms` | `12.36 ms` | **`9.22–9.68 ms`** | **Up to −92% GS time** |
-| **VU Thread Time** (`MTVU`) | `27.42–35.50 ms` | `10.17 ms` | **`10.10–10.53 ms`** | **Up to −72% VU time** |
+| **3D Demo FPS** | `7.22–9.01 FPS` (`12–15%`)* | **`50.88–51.56 FPS`** (`85–86%`) | **`56.55–57.04 FPS`** (`94–95%`, no-vsync)† | **Up to `6.3×–7.9×` FPS** |
+| **3D Demo Frame Avg** | `110.97–138.50 ms` | `~19.4–19.7 ms` | **`~17.5–17.7 ms`** | **Up to −87% frame time** |
+| **EE Thread Time** (`CPU Thread`) | `37.13–43.07 ms` | `16.40 ms` | **`14.59–14.85 ms`** | **Up to −66% EE time** |
+| **GS Thread Time** | `88.47–116.28 ms` | `12.36 ms` | **`8.70–9.21 ms`** | **Up to −93% GS time** |
+| **VU Thread Time** (`MTVU`) | `27.42–35.50 ms` | `10.17 ms` | **`9.73–10.32 ms`** | **Up to −73% VU time** |
 | **Hash Cache Size** (same Demo) | `419–423 MB` | `~60–70 MB` | **`~60–70 MB`** | **Up to −85% VRAM** |
-| **GLWorker Sync (`GLSync`)** | — *(no GLWorker)* | **`112.0–114.8 ms / 500 ms`** | **`125.0–127.5 ms / 500 ms`** | `rhw` syncs `28.2 → 0.0`, `oth` syncs `70.4 → 26.4–28.2` |
-| **Intro FMV** | `17.84 FPS` (`60%`)† | — | **`29.84–29.92 FPS`** (`100%`) | **Up to +68% (full 30 FPS)** |
+| **GLWorker Sync (`GLSync`)** | — *(no GLWorker)* | **`112.0–114.8 ms / 500 ms`** | **`129.1–131.7 ms / 500 ms`** | `rhw` syncs `28.2 → 0.0`, `oth` syncs `70.4 → 26.4–29.3` |
+| **Intro FMV** | `17.84 FPS` (`60%`)‡ | — | **`29.84–29.92 FPS`** (`100%`) | **Up to +68% (full 30 FPS)** |
 | **Menus & Loading Screens** | Sub-realtime / stuttery | **`59.69 FPS`** (`100%`) | **`59.6–61.7 FPS`** (`100%`) | **Full speed** |
 
 *\*Measured via on-screen overlay on the exact same Demo savestate at `t=18s` (`32.6k PRIM`, `934 DRW`, `7.22 FPS`) and `t=30s` (`28.5k PRIM`, `790 DRW`, `9.01 FPS`). (An earlier in-progress Iter 15 build baseline was `23.86 FPS`.)*  
-*†Prior FMV baseline measured before the final NEON IPU/GS/SPU2Worker optimizations.*
+*†Fresh zero-hash-mismatch PGO capture (`45s` cold-boot FMV + `120s` Demo savestate), `49 MB` binary (`releases/armee2_libretro-odroid-n2-cortex-a73-pgo.so.gz`). Benchmarked with `video_vsync = "false"` to bypass Wayland DPMS blanking.*  
+*‡Prior FMV baseline measured before the final NEON IPU/GS/SPU2Worker optimizations.*
 
 > **Note:** Performance gains vary by game, renderer settings, CPU microarchitecture, and whether Clang IR PGO (`-fprofile-use`) is enabled. Generic `-march=armv8-a` builds retain all runtime/JIT/threading improvements without Cortex-A73-specific scheduling or PGO.
 
