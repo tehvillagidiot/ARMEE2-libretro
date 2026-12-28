@@ -6,6 +6,9 @@ ARMEE2 is a [libretro](https://www.libretro.com/) core that runs the current [PC
 
 > **Experimental.** Expect rough edges. Behaviour and stability vary by game, driver and CPU. Bug reports and test results are welcome.
 
+> ## 📄 Read [ARMEE2_CHANGES.md](ARMEE2_CHANGES.md) first
+> It has the **full list of changes against upstream**, the complete benchmark methodology and numbers, build instructions, and credits. This README is only the short version.
+
 ## Results
 
 Tested on an Odroid N2 (4× Cortex-A73 + 2× Cortex-A53, Mali-G52 MC2, Panfrost/Mesa, OpenGL ES) with a 3D race-demo savestate of *NASCAR Thunder 2004 (USA)*. The baseline is a fresh build of unmodified upstream `e59d989` on the same savestate.
@@ -19,7 +22,7 @@ Tested on an Odroid N2 (4× Cortex-A73 + 2× Cortex-A53, Mali-G52 MC2, Panfrost/
 | Intro FMV | ~18 FPS | – | **full 30 FPS** |
 | Menus / loading | sub-realtime | 60 FPS | 60 FPS |
 
-That is **up to ~6–8× the frame rate** in this test. Your results will differ with the game, settings and hardware. Full methodology, per-change breakdown and caveats are in [ARMEE2_CHANGES.md](ARMEE2_CHANGES.md).
+That is **up to ~6–8× the frame rate** in this test. Your results will differ with the game, settings and hardware. **Full methodology, per-change breakdown and caveats: [ARMEE2_CHANGES.md](ARMEE2_CHANGES.md).**
 
 ## What's different from upstream
 
@@ -32,12 +35,13 @@ That is **up to ~6–8× the frame rate** in this test. Your results will differ
 - **Hash-cache tuning.** Faster texture hashing, a bounded cache (512 MB hard limit) and cheaper ageing, which means fewer hitches.
 - **Portable or board-tuned builds.** The default build is generic `armv8-a`. Pass an optional CPU target and PGO to squeeze out more.
 
-See [ARMEE2_CHANGES.md](ARMEE2_CHANGES.md) for the complete list.
+**👉 See [ARMEE2_CHANGES.md](ARMEE2_CHANGES.md) for the complete, file-by-file list of changes.**
 
 ## Getting a build
 
-**Prebuilt (Odroid N2 / Cortex-A73, Clang IR PGO):**
-[`releases/armee2_libretro-odroid-n2-cortex-a73-pgo.so.gz`](releases/armee2_libretro-odroid-n2-cortex-a73-pgo.so.gz)
+**Prebuilt:** see the [Releases page](https://github.com/tehvillagidiot/ARMEE2-libretro/releases) (v0.7.4: generic ARM64 and Odroid N2 / Cortex-A73 PGO).
+
+The A73 build is also in the repo: [`releases/armee2_libretro-odroid-n2-cortex-a73-pgo.so.gz`](releases/armee2_libretro-odroid-n2-cortex-a73-pgo.so.gz)
 
 ```sh
 gunzip -k armee2_libretro-odroid-n2-cortex-a73-pgo.so.gz
