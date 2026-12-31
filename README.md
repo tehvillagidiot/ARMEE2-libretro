@@ -73,6 +73,23 @@ xychart-beta
 ```
 *(Bar order: **Stock `PCEE2` (`2 RB`)**, **Optimized `PCEE2` (`0 RB`)**, **`ARMEE2 v0.8.0` (`0 RB`)**.)*
 
+### Multithreading & Per-Core CPU Distribution
+
+Instead of leaving OpenGL calls, audio mixing, and emulation threads contending on the OS scheduler, **ARMEE2** separates work into dedicated lock-free pipelines and pins threads dynamically using Linux sysfs topology (`cpu_capacity`, `midr_el1`, `max_freq`):
+
+- **`GLWorker` offload** moves Mesa/Panfrost GLES calls off the `GS` thread onto its own A73 core (`GS` dropped **48.79 ms → 9.67 ms**), using batched wakeups and zero-alloc POD command slots with **`0` gameplay `GLSync` stalls**.
+- **`SPU2Worker` offload** moves audio mixing onto a dedicated LITTLE core (`CPU1`), avoiding contention with `GS`/`RetroArch` on `CPU2` (which cut `GLWorker` sleeps **`-32%`** and `RAWait` **`-28.3 ms`** in A/B testing).
+- **`CDVD` isolation** keeps disc I/O and host IRQs on `CPU0`, leaving all 4 Cortex-A73 cores dedicated to `EE`, `MTVU`, `GLWorker`, and `GS/RA`.
+
+```mermaid
+xychart-beta
+    title "ARMEE2 v0.8.0 Average A73 Core Utilization (3D Demo, Odroid-N2)"
+    x-axis ["CPU5: EE (A73)", "CPU4: MTVU (A73)", "CPU3: GLWorker (A73)", "CPU2: GS + RA (A73)"]
+    y-axis "Core Utilization (%)" 0 --> 100
+    bar [76.4, 54.6, 74.1, 65.2]
+```
+*(`CPU2` combines `GS 54.8%` + `RA present 10.4%`. `CPU1` (`SPU2Worker`, A53) and `CPU0` (`CDVD`, A53) are not included in `[STATS]`/`[STALL]` sampling.)*
+
 ---
 
 ## Performance Toggles
