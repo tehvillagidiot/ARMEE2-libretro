@@ -2106,7 +2106,7 @@ void retro_get_system_info(struct retro_system_info* info)
 {
 	std::memset(info, 0, sizeof(*info));
 	info->library_name = "ARMEE2";
-	info->library_version = GIT_REV;
+	info->library_version = "v0.8.0 (PCSX2 " GIT_REV ")";
 	info->valid_extensions = "iso|chd|cue|m3u|cso|zso|gz|bin|mdf|nrg|elf|irx|gs|acgame";
 	info->need_fullpath = true;
 	info->block_extract = true;
