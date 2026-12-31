@@ -1,6 +1,7 @@
 # ARMEE2 — ARM64-Optimized PCSX2 Libretro Core (`v0.8.0`)
 
 ![Libretro Core Builds](https://img.shields.io/github/actions/workflow/status/tehvillagidiot/ARMEE2-libretro/libretro_builds.yml?branch=main&label=core%20builds)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-tehvillagidiot-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/tehvillagidiot)
 
 **ARMEE2** is an ARM64-optimized [libretro](https://www.libretro.com/) core for PlayStation 2 emulation, **specifically optimized for OpenGL / OpenGL ES on Mali GPUs**, forked from [`WizzardSK/pcee2-libretro`](https://github.com/WizzardSK/pcee2-libretro) (base commit `e59d989`, upstream [PCSX2](https://github.com/PCSX2/pcsx2) `v2.9.138`, GPL-3.0+).
 
