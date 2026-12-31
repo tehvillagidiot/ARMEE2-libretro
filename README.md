@@ -50,13 +50,13 @@ Measured on **Odroid-N2** (`4× Cortex-A73 @ 2.21 GHz + 2× Cortex-A53 @ 2.11 GH
 
 ### 3D Racing Demo (`EE` / `GS` / `VU` Module Times & `min / avg / max` FPS)
 
-| Core / Mode | FPS (`min / avg / max`) | `EE` (ms) | `GS` (ms) | `VU` (ms) | Notes |
-| --- | ---: | ---: | ---: | ---: | --- |
-| **Stock `PCEE2`** (`2 RB` accurate) | `17.11` / **`21.91`** / `30.71` | `21.77` | `48.79` | `18.78` | `Hash Cache: 424 MB` |
-| **Optimized `PCEE2`** (`0 RB` unsync) | `27.97` / **`36.27`** / `53.69` | `18.54` | `21.57` | `10.22` | `Hash Cache: 62 MB`; graphical corruption (missing leaderboard text) |
-| **Patched `LRPS2`** (`a28c11ea`) | *N/A* | *N/A* | *N/A* | *N/A* | Won't start with OpenGL ES on this build without patching its versioned GLES 3.1 check (`libretro/main.c:2504–2519`); `SR2P` savestates incompatible |
-| **`ARMEE2 v0.8.0`** (strict `2 RB`) | `21.06` / **`38.21`** / `47.35` | `12.04` | `11.92` | `9.36` | `Hash Cache: 169–439 MB`, `Pool: 300 MB`, **`VRAM: 473 MB`** (fixed CRC32); exact `2 RB` apples-to-apples (**`1.74×–2.13×`** vs Stock `PCEE2`) |
-| **`ARMEE2 v0.8.0`** (default `0 RB`*) | `43.13` / **`57.49`** / `66.21` | **`13.41`** | **`9.67`** | **`9.63`** | Optimized Hash Cache (`~20–68 MB`, 4-lane CRC32 + `std::partial_sort`); `0` GL sync stalls, clean UI |
+| Core / Mode | FPS (`min / avg / max`) | Speedup vs Stock | `EE` (ms) | `GS` (ms) | `VU` (ms) | Notes |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| **Stock `PCEE2`** (`2 RB` accurate) | `17.11` / **`21.91`** / `30.71` | *baseline* | `21.77` | `48.79` | `18.78` | `Hash Cache: 424 MB` |
+| **Optimized `PCEE2`** (`0 RB` unsync) | `27.97` / **`36.27`** / `53.69` | `+65.5%` | `18.54` | `21.57` | `10.22` | `Hash Cache: 62 MB`; graphical corruption (missing leaderboard text) |
+| **Patched `LRPS2`** (`a28c11ea`) | *N/A* | *N/A* | *N/A* | *N/A* | *N/A* | Won't start with OpenGL ES on this build without patching its versioned GLES 3.1 check (`libretro/main.c:2504–2519`); `SR2P` savestates incompatible |
+| **`ARMEE2 v0.8.0`** (strict `2 RB`) | `21.06` / **`38.21`** / `47.35` | **`+74.4%`** (`1.74×`) | `12.04` | `11.92` | `9.36` | `Hash Cache: 169–439 MB`, `Pool: 300 MB`, **`VRAM: 473 MB`** (fixed CRC32); exact `2 RB` apples-to-apples |
+| **`ARMEE2 v0.8.0`** (default `0 RB`*) | `43.13` / **`57.49`** / `66.21` | **`+162.4%`** (`2.62×`) | **`13.41`** | **`9.67`** | **`9.63`** | Optimized Hash Cache (`~20–68 MB`, 4-lane CRC32 + `std::partial_sort`); `0` GL sync stalls, clean UI (**`+58.5%`** vs Optimized `PCEE2`) |
 
 *\*Includes all 31 audited diff bug fixes, non-cancelling 4-lane hardware CRC32, dynamic big.LITTLE pinning, and `pcsx2_gl_batch_flush` toggle.*
 
