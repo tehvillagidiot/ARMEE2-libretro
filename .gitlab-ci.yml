@@ -1,0 +1,537 @@
+# DESCRIPTION: GitLab CI/CD for libRetro (NOT FOR GitLab-proper)
+#
+# This drives the libretro buildbot, the same way nuance-linux-libretro does.
+#
+# NOTE: unlike most libretro cores, armee2 (a PCSX2 fork) is heavy:
+#   * it needs a set of pre-built dependencies (shaderc, etc.) produced by
+#     armee2-libretro/scripts/build-deps-linux.sh into $CI_PROJECT_DIR/deps,
+#   * it builds with clang + Ninja,
+#   * it is currently Linux x86_64 + Vulkan only and flagged experimental
+#     (see armee2-libretro/armee2_libretro.info).
+# The build flags below mirror .github/workflows/libretro_builds.yml.
+
+##############################################################################
+################################# BOILERPLATE ################################
+##############################################################################
+
+.core-defs:
+  variables:
+    GIT_SUBMODULE_STRATEGY: recursive
+    CORENAME: armee2
+    # cmake configure args (passed by the libretro cmake template as CORE_ARGS)
+    # NOTE: PCSX2 officially supports only Clang/MSVC, but the libretro build
+    # images ship ancient apt clang (3.8 on xenial / 6.0 on bionic) with no C++20
+    # and too old a glibc to drop in a modern clang. The images' native gcc9 is
+    # the only C++20-capable compiler here, so build with it (no clang override).
+    # CMAKE_FIND_ROOT_PATH: the Windows MXE toolchain sets the find-root-path
+    # modes to ONLY in its toolchain file, which shadows any -D...MODE=BOTH we
+    # pass on the command line, so find_package(JPEG/Zstd/...) ignored
+    # CMAKE_PREFIX_PATH=deps. Adding deps to CMAKE_FIND_ROOT_PATH makes it
+    # searched even under ONLY. No-op on Linux (deps is already in PREFIX_PATH).
+    CORE_ARGS: >-
+      -DENABLE_LIBRETRO=ON
+      -DENABLE_QT_UI=OFF
+      -DENABLE_TESTS=OFF
+      -DDISABLE_ADVANCE_SIMD=ON
+      -DSHADERC_STATIC=ON
+      -DCMAKE_PREFIX_PATH=$CI_PROJECT_DIR/deps
+      -DSHADERC_LIBRARY=$CI_PROJECT_DIR/deps/lib/libshaderc_combined.a
+      -DCMAKE_FIND_ROOT_PATH=$CI_PROJECT_DIR/deps
+    # the libretro target name (output: build/bin/armee2_libretro.so)
+    MAKE_ARGS: armee2-libretro
+
+include:
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/linux-cmake.yml'
+  # Windows: MXE MinGW cross-build (provides .libretro-windows-cmake-x86_64 used
+  # by libretro-build-windows-x64 below). PCSX2 officially targets MSVC, but the
+  # buildbot's only MSVC runner is Visual Studio 2019 16.8 (cl 19.28), which is
+  # too old for the C++20 the code uses: no std::make_unique_for_overwrite in its
+  # STL, C2326 on constexpr pointers read inside lambdas (GSState::DumpVertices),
+  # C3615 on GSDevice11::OMBlendSelector. There is no msvc22 template in
+  # ci-templates, so cross-build with the MXE gcc11 toolchain instead.
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/windows-cmake-mingw.yml'
+
+  # Android: the NDK cross-build, for the Play Store RetroArch (issue #10).
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/android-cmake.yml'
+
+  # macOS: same story as Linux — the Apple runners carry none of PCSX2's pinned
+  # dependency versions, so the jobs below build them from source first with
+  # scripts/build-deps-macos.sh. Both slices are built, but both on the Apple
+  # Silicon runner: see the Intel job for why it does not use the Intel one.
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/osx-cmake-arm64.yml'
+  # Defines .libretro-osx-cmake-x86_64, used by the Intel job below.
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/osx-cmake-x86.yml'
+
+  # iOS and tvOS. Both run on the same Apple Silicon runner as the macOS jobs
+  # and are arm64 like it, but they are cross-builds: different SDK, different
+  # system name, and no MoltenVK, so they render through Metal.
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/ios-cmake.yml'
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/tvos-cmake.yml'
+
+  # webOS. aarch64 only - see the job at the end for why - and another platform
+  # whose buildroot has EGL and GLES and nothing else, so the dependency prefix
+  # is built from source with the SDK's cross toolchain the way the Windows and
+  # Android jobs build theirs.
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/webos-cmake.yml'
+
+  # Nintendo Switch 2 (libounce).
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/libounce-cmake.yml'
+
+# The stock libretro build images are ancient Ubuntu (xenial/bionic): their
+# CMake (3.20), gcc, and system libs (PNG 1.2, zstd, webp, lz4) are far too old
+# for PCSX2's pinned versions (PNG 1.6.40, zstd 1.5.5, ...). Override the image
+# with ubuntu:24.04, which satisfies all of them, and apt-install the toolchain
+# plus the -dev packages the core's SearchForStuff.cmake looks for. SDL3,
+# plutovg/plutosvg, ryml, shaderc and FreeType are still built from source by
+# build-deps-linux.sh into $CI_PROJECT_DIR/deps.
+.armee2-setup-linux: &armee2-setup-linux
+  - export DEBIAN_FRONTEND=noninteractive
+  - apt-get update
+  # Package list mirrors .github/workflows/libretro_builds.yml (the authoritative
+  # set), minus clang and libshaderc-dev (we build with gcc and build shaderc /
+  # FreeType from source), plus the basics needed to run the deps build.
+  - apt-get install -y --no-install-recommends
+      git ca-certificates curl build-essential cmake ninja-build python3 pkg-config extra-cmake-modules
+      liblz4-dev libwebp-dev libcurl4-openssl-dev libpcap-dev libfontconfig-dev
+      libudev-dev libx11-dev libxrandr-dev libxext-dev libwayland-dev libegl-dev libdbus-1-dev
+      libjpeg-turbo8-dev libpng-dev zlib1g-dev libzstd-dev libdrm-dev libxkbcommon-dev
+      libpipewire-0.3-dev libpulse-dev libasound2-dev
+      libxcursor-dev libxi-dev libxinerama-dev libxfixes-dev libxrender-dev
+      libxss-dev libxtst-dev libgl1-mesa-dev libdecor-0-dev libgbm-dev
+  - cmake --version && gcc --version
+  # The libretro template builds with `-j $NUMPROC`; our before_script overrides
+  # the one that sets it, so cap it ourselves by available RAM (~2 GB per gcc13
+  # job) to avoid OOM-killing cc1plus on the big PCSX2 translation units.
+  - NUMPROC=$(nproc); MEMGB=$(awk '/MemTotal/{print int($2/1024/1024)}' /proc/meminfo)
+  - CAP=$((MEMGB/2)); [ "$CAP" -lt 1 ] && CAP=1; [ "$NUMPROC" -gt "$CAP" ] && NUMPROC=$CAP
+  - export NUMPROC; echo "NUMPROC=$NUMPROC (cores=$(nproc), mem=${MEMGB}GB)"
+
+# Build the dependency tree (shaderc, ...) before configuring the core.
+# Runs in the libretro build image; mirrors the GitHub Actions deps step.
+# SDL3 and libjpeg go inside the core rather than being linked against. SDL3 is
+# too new to be packaged by most distributions, and the libjpeg SONAME differs
+# between them - Ubuntu, where this builds, has libjpeg.so.8, while Debian ships
+# libjpeg.so.62 - so either one turns into a core the frontend cannot load at
+# all on the wrong machine.
+.armee2-deps-linux: &armee2-deps-linux
+  - ARMEE2_SDL_STATIC=1 ARMEE2_BUILD_JPEG=1 bash armee2-libretro/scripts/build-deps-linux.sh "$CI_PROJECT_DIR/deps"
+
+# The Android image has the NDK but not the tools the dependency recipe drives,
+# and none of the libraries either - everything it needs is built from source
+# into $CI_PROJECT_DIR/deps first, exactly like the Windows cross-build.
+.armee2-deps-macos: &armee2-deps-macos
+  # Replaces the osx template's before_script, so NUMPROC has to be set here too
+  # — and with sysctl, since `nproc` is a coreutils binary that may not be on a
+  # stock macOS runner (this one has no Homebrew either).
+  - export NUMPROC=$(($(sysctl -n hw.ncpu)/5))
+  - OSX_ARCH=$ARCH bash armee2-libretro/scripts/build-deps-macos.sh "$CI_PROJECT_DIR/deps"
+
+# iOS and tvOS. Same recipe as macOS with the platform switched; the Vulkan
+# renderer is left out because MoltenVK ships as a dylib and a loose dylib
+# beside a core is not something either system will load. Metal covers it.
+#
+# NUMPROC again: these templates set it from `nproc`, which is a coreutils
+# binary the stock runner does not have, and this before_script replaces theirs.
+.armee2-deps-apple-embedded: &armee2-deps-apple-embedded
+  - export NUMPROC=$(($(sysctl -n hw.ncpu)/5))
+  - APPLE_PLATFORM=$ARMEE2_APPLE_PLATFORM OSX_ARCH=arm64 bash armee2-libretro/scripts/build-deps-macos.sh "$CI_PROJECT_DIR/deps"
+
+.armee2-setup-android: &armee2-setup-android
+  # cmake, ninja-build, python3, git and ca-certificates come with the image
+  # (Ubuntu 26.04, October 2026), so nothing is installed here
+  # The template's own before_script - the one that sets the NUMPROC its build
+  # line passes to -j - is replaced by this one, so set it here, capped by
+  # available RAM the same way the Linux jobs do.
+  - NUMPROC=$(nproc); MEMGB=$(awk '/MemTotal/{print int($2/1024/1024)}' /proc/meminfo)
+  - CAP=$((MEMGB/2)); [ "$CAP" -lt 1 ] && CAP=1; [ "$NUMPROC" -gt "$CAP" ] && NUMPROC=$CAP
+  - export NUMPROC; echo "NUMPROC=$NUMPROC (cores=$(nproc), mem=${MEMGB}GB)"
+  - |
+    if [ ! -f "$CI_PROJECT_DIR/deps/lib/libshaderc_combined.a" ]; then
+      ANDROID_NDK="$NDK_ROOT" ANDROID_ABI="$ANDROID_ABI" ANDROID_API="$API_LEVEL" \
+        bash armee2-libretro/scripts/build-deps-android.sh "$CI_PROJECT_DIR/deps"
+    fi
+
+stages:
+  - build-prepare
+  - build-shared
+
+##############################################################################
+#################################### STAGES ##################################
+##############################################################################
+
+# Linux 64-bit (x86_64).
+libretro-build-linux-x64:
+  image: ubuntu:24.04
+  extends:
+    - .libretro-linux-cmake-x86_64
+    - .core-defs
+  # libretro-runner-02 has been dropping this job within half a minute, several
+  # pipelines in a row, then running it green with nothing changed — the same
+  # window in which cemu's android and linux jobs on that runner flickered too.
+  # Retry rather than let a runner having a bad minute redden the pipeline; a
+  # real breakage still fails three times.
+  retry: 2
+  # And if it does fail all three, leave something readable behind: traces here
+  # need an account, artifacts do not. This replaces the template's artifacts
+  # rather than adding to them, so the core is listed again: without $LIBNAME
+  # the job went green and uploaded only the log, and the buildbot, which
+  # deploys what the job uploads, kept the Linux x64 nightly of 23 Aug (#43).
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - $LIBNAME
+      - ci-linux-debug.log
+  before_script:
+    - |
+      {
+        head -2 /etc/os-release; id; df -h / | tail -1; free -m | head -2
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get update
+      } > ci-linux-debug.log 2>&1 || echo "setup probe failed with $?" >> ci-linux-debug.log
+    - *armee2-setup-linux
+    - *armee2-deps-linux
+
+# Linux ARM 64-bit (aarch64). armee2 ships aarch64 builds; the buildbot
+# provides an aarch64 image/runner via .libretro-linux-cmake-aarch64.
+libretro-build-linux-aarch64:
+  image: ubuntu:24.04
+  extends:
+    - .libretro-linux-cmake-aarch64
+    - .core-defs
+  before_script:
+    - *armee2-setup-linux
+    - *armee2-deps-linux
+
+# Windows 64-bit (MXE MinGW cross-build, on the Linux buildbot image). See the
+# include above for why this is not the MSVC job any more.
+#
+# find_package() in cmake/SearchForStuff.cmake REQUIREs PNG, JPEG, ZLIB, Zstd,
+# LZ4, WebP, SDL3, Freetype, plutovg, plutosvg, ryml and Shaderc. None of those
+# live in PCSX2's vendored 3rdparty, so — exactly like the Linux jobs — the deps
+# are built from source into $CI_PROJECT_DIR/deps first, here with the MXE cmake
+# wrapper (build-deps-linux.sh honours $CMAKE/$HOST for exactly this job).
+# Without it CMake configure fails immediately with "Could NOT find PNG/ZLIB".
+libretro-build-windows-x64:
+  # Still experimental for armee2 until proven green; keep it from failing the
+  # pipeline (Linux x64/aarch64 are the shipping targets).
+  allow_failure: true
+  extends:
+    - .libretro-windows-cmake-x86_64
+    - .core-defs
+  before_script:
+    - !reference [.libretro-windows-cmake, before_script]
+    # The deps recipe needs ninja, python3 (shaderc's git-sync-deps) and git,
+    # which the MXE gcc16 image carries (with ca-certificates), so nothing is
+    # installed here
+    - |
+      if [ ! -f "$CI_PROJECT_DIR/deps/lib/libshaderc_combined.a" ]; then
+        CMAKE=x86_64-w64-mingw32.static-cmake HOST=x86_64-w64-mingw32.static \
+        ARMEE2_SDL_STATIC=1 \
+          ./armee2-libretro/scripts/build-deps-linux.sh "$CI_PROJECT_DIR/deps"
+      fi
+  # Building ~15 static libraries from source on every pipeline is wasteful; key
+  # the cache on the deps script so it is reused until the recipe changes.
+  cache:
+    key:
+      files:
+        - armee2-libretro/scripts/build-deps-linux.sh
+    paths:
+      - deps/
+  variables:
+    # CORE_ARGS comes from .core-defs unchanged: it already carries the MXE
+    # CMAKE_FIND_ROOT_PATH workaround and the static .a shaderc path.
+    # MinGW/Ninja is a single-config generator, so the .dll lands straight in bin.
+    EXTRA_PATH: bin
+    # MXE's own FindFreetype.cmake (in the image since Oct 2026) looks FreeType
+    # up through MXE's pkg-config, which reads only MXE's prefix plus this
+    # variable; without it neither plutosvg nor the core finds the FreeType in
+    # deps ("Target plutosvg links to Freetype::Freetype but the target was not
+    # found").
+    PKG_CONFIG_PATH_x86_64_w64_mingw32_static: $CI_PROJECT_DIR/deps/lib/pkgconfig
+
+# Android. Both ABIs the Play Store build ships; API 24 is the floor because the
+# frontend's VFS handles are wrapped in stdio streams through funopen64, which
+# arrives there.
+#
+# Both ABIs came up green on the buildbot the first time they ran there
+# (pipeline 100833), so these count like the Linux jobs do.
+.armee2-android:
+  extends:
+    - .core-defs
+  before_script:
+    - *armee2-setup-android
+  cache:
+    key:
+      files:
+        - armee2-libretro/scripts/build-deps-android.sh
+      prefix: android-$ANDROID_ABI
+    paths:
+      - deps/
+  variables:
+    API_LEVEL: 24
+
+# macOS ARM 64-bit (Apple Silicon).
+libretro-build-osx-arm64:
+  # Green three pipelines running now, but the runner is shared and slow to
+  # rebuild deps from cold, so it stays out of the pipeline's way for a while.
+  allow_failure: true
+  extends:
+    - .libretro-osx-cmake-arm64
+    - .core-defs
+  variables:
+    # PCSX2 writes the core to <build>/bin, which is where the template has to
+    # look for it; the Linux templates find their .so in the build root.
+    EXTRA_PATH: bin
+  cache:
+    key: "armee2-deps-osx-arm64"
+    paths:
+      - deps/
+  before_script:
+    - *armee2-deps-macos
+
+# macOS Intel (x86_64), cross-compiled on the Apple Silicon runner.
+#
+# The tag override is the whole point of this job. .libretro-osx-cmake-x86_64
+# inherits `macosx-packaging` from the base template, which is the buildbot's
+# Intel Mac: macOS 10.15 with Apple clang 12 and no second Xcode. PCSX2 wants
+# C++20 and stops there in common/MemoryInterface.cpp on std::bit_cast, which
+# arrived in clang 14, and nothing in the core can bridge that. Pointing the job
+# at mac-apple-silicon instead builds the same x86_64 slice with a current clang
+# and leaves the old machine out of it. lrps2 does the same thing.
+#
+# ARCH stays x86_64 because *armee2-deps-macos passes it to the deps script as
+# OSX_ARCH: the static libraries have to be the same slice as the core, or the
+# link fails on mismatched architectures.
+libretro-build-osx-x64:
+  # New job on a shared runner that rebuilds deps from cold; like osx-arm64 it
+  # stays out of the pipeline's way until it has proven itself.
+  allow_failure: true
+  extends:
+    - .libretro-osx-cmake-x86_64
+    - .core-defs
+  tags:
+    - mac-apple-silicon
+  variables:
+    EXTRA_PATH: bin
+    # The template leaves this at 10.9, which predates the libc++ the C++20 in
+    # PCSX2 needs; 10.15 is what the arm64 job builds against.
+    MACOSX_DEPLOYMENT_TARGET: "10.15"
+    CC: clang
+    CXX: clang++
+    # The base template passes no CMAKE_OSX_EXTRA, so without this the build
+    # follows the host and produces an arm64 core from the x86_64 job.
+    CMAKE_OSX_EXTRA: -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_SYSTEM_PROCESSOR=x86_64
+  cache:
+    key: "armee2-deps-osx-x64"
+    paths:
+      - deps/
+  before_script:
+    - *armee2-deps-macos
+
+# iOS (arm64).
+#
+# Worth being plain about what this is and is not. The ARM64 recompilers in this
+# fork are complete - EE, VU and IOP, with fastmem backpatching - and the Apple
+# JIT plumbing is already here for macOS arm64: MAP_JIT, the
+# pthread_jit_write_protect_np pair, the entitlement. On iOS that same plumbing
+# needs the dynamic-codesigning entitlement, which Apple grants to WebKit and to
+# debugger-attached processes. So this core will run where JIT has been enabled -
+# a sideload with a debugger attached, TrollStore, a jailbreak - and will fail at
+# the first code-buffer allocation on a stock App Store install. That is a
+# property of the platform, not something the core can work around, and it is the
+# same bargain every JIT-based iOS core makes.
+#
+# Vulkan is off: MoltenVK ships as a dylib and a loose dylib beside a core is not
+# something iOS will load. The Metal renderer is the one here.
+#
+# allow_failure while it settles, like the two macOS jobs - this has never been
+# compiled for an Apple embedded SDK before and the first pipelines are discovery.
+libretro-build-ios-arm64:
+  allow_failure: true
+  extends:
+    - .libretro-ios-cmake-arm64
+    - .core-defs
+  variables:
+    EXTRA_PATH: bin
+    ARMEE2_APPLE_PLATFORM: ios
+    # Restated rather than appended: a variable cannot refer to itself, and the
+    # only difference from .core-defs is the renderer.
+    CORE_ARGS: >-
+      -DENABLE_LIBRETRO=ON
+      -DENABLE_QT_UI=OFF
+      -DENABLE_TESTS=OFF
+      -DDISABLE_ADVANCE_SIMD=ON
+      -DSHADERC_STATIC=ON
+      -DUSE_VULKAN=OFF
+      -DCMAKE_PREFIX_PATH=$CI_PROJECT_DIR/deps
+      -DSHADERC_LIBRARY=$CI_PROJECT_DIR/deps/lib/libshaderc_combined.a
+      -DCMAKE_FIND_ROOT_PATH=$CI_PROJECT_DIR/deps
+      -DCMAKE_MACOSX_BUNDLE=OFF
+  cache:
+    key: "armee2-deps-ios-arm64"
+    paths:
+      - deps/
+  before_script:
+    - *armee2-deps-apple-embedded
+
+# tvOS (arm64). Same core, same bargain on JIT, and the Apple TV is the one
+# device in this family where a PS2 emulator has a screen and a controller and
+# no battery to worry about.
+libretro-build-tvos-arm64:
+  allow_failure: true
+  extends:
+    - .libretro-tvos-cmake-arm64
+    - .core-defs
+  variables:
+    EXTRA_PATH: bin
+    ARMEE2_APPLE_PLATFORM: tvos
+    CORE_ARGS: >-
+      -DENABLE_LIBRETRO=ON
+      -DENABLE_QT_UI=OFF
+      -DENABLE_TESTS=OFF
+      -DDISABLE_ADVANCE_SIMD=ON
+      -DSHADERC_STATIC=ON
+      -DUSE_VULKAN=OFF
+      -DCMAKE_PREFIX_PATH=$CI_PROJECT_DIR/deps
+      -DSHADERC_LIBRARY=$CI_PROJECT_DIR/deps/lib/libshaderc_combined.a
+      -DCMAKE_FIND_ROOT_PATH=$CI_PROJECT_DIR/deps
+      -DCMAKE_MACOSX_BUNDLE=OFF
+  cache:
+    key: "armee2-deps-tvos-arm64"
+    paths:
+      - deps/
+  before_script:
+    - *armee2-deps-apple-embedded
+
+libretro-build-android-arm64-v8a:
+  extends:
+    - .libretro-android-cmake-arm64-v8a
+    - .armee2-android
+
+libretro-build-android-x86_64:
+  extends:
+    - .libretro-android-cmake-x86_64
+    - .armee2-android
+
+##################################### WEBOS ##################################
+# aarch64 only. The other half of the platform is armv7a, and the recompilers
+# this core has are x86-64 and arm64 - there is nothing for a 32-bit ARM device
+# to run the EE and IOP on, so that half is not offered rather than offered and
+# broken.
+#
+# The renderer is GLES, from the frontend, the same as Android and the Apple
+# embedded systems: this tree links no desktop GL anywhere, so the only thing
+# webOS needs from the build system is to be counted among the bare platforms
+# in SearchForStuff. Vulkan is off - the buildroot ships no loader.
+#
+# The template's before_script is replaced here, so everything it sets is set
+# again: NUMPROC, BUILD_DIR, and the SDK environment, which is what puts the
+# cross compiler and CMAKE_TOOLCHAIN_FILE in scope. The dependency prefix is
+# then built with a cmake wrapper that carries that toolchain file, which is
+# the same trick the Windows job plays with the MXE wrapper.
+#
+# allow_failure while it is new: the SDK exists only on the buildbot, so the
+# first pipeline is the first time this toolchain has seen the tree.
+libretro-build-webos-aarch64:
+  allow_failure: true
+  # Its deps are not cached yet, so it clones shaderc's third_party from GitHub,
+  # which turned the runner's anonymous clones away on 6 Oct ("could not read
+  # Username for 'https://github.com'"), as it did rpcs3's the day before.
+  retry: 2
+  extends:
+    - .libretro-webos-aarch64-cmake
+    - .core-defs
+  variables:
+    EXTRA_PATH: bin
+    CORE_ARGS: >-
+      -DENABLE_LIBRETRO=ON
+      -DENABLE_QT_UI=OFF
+      -DENABLE_TESTS=OFF
+      -DDISABLE_ADVANCE_SIMD=ON
+      -DUSE_VULKAN=OFF
+      -DWEBOS=ON
+      -DCMAKE_POLICY_VERSION_MINIMUM=3.18
+      -DCMAKE_PREFIX_PATH=$CI_PROJECT_DIR/deps
+      -DCMAKE_FIND_ROOT_PATH=$CI_PROJECT_DIR/deps
+  cache:
+    key:
+      files:
+        - armee2-libretro/scripts/build-deps-linux.sh
+      prefix: webos-aarch64
+    paths:
+      - deps/
+  before_script:
+    - export NUMPROC=$(($(nproc)/5))
+    - export BUILD_DIR=build/webos-${WEBOS_ARCH}
+    - . "$SDK_ENV"
+    - |
+      # build-deps-linux.sh takes a single cmake executable, so the toolchain
+      # file travels in a wrapper rather than in the variable.
+      #
+      # Only on a configure, though. cmake decides which mode it is in from its
+      # first argument, so putting -D in front of --build leaves it in configure
+      # mode, where it reads "--build sdl3/build --parallel 32" as an unknown
+      # option and a stray path - which is exactly how the first attempt at this
+      # job died. The build and install calls get the plain cmake; they have the
+      # toolchain in the build directory already.
+      cat > /tmp/webos-cmake <<'WRAPPER'
+      #!/bin/sh
+      case "$1" in
+        --build|--install|--open|-E|--find-package|--system-information)
+          exec /usr/bin/cmake "$@" ;;
+      esac
+      exec /usr/bin/cmake -DCMAKE_TOOLCHAIN_FILE="@TOOLCHAIN@" "$@"
+      WRAPPER
+      # The heredoc is quoted so $1 and $@ survive to the wrapper; the toolchain
+      # path is baked in here instead of read from the environment, so the
+      # wrapper does not depend on the SDK variables reaching every child.
+      sed -i -e 's/^      //' -e "s|@TOOLCHAIN@|$CMAKE_TOOLCHAIN_FILE|" /tmp/webos-cmake
+      chmod +x /tmp/webos-cmake
+      cat /tmp/webos-cmake
+    - CMAKE=/tmp/webos-cmake HOST=aarch64-webos-linux-gnu ARMEE2_SDL_STATIC=1 bash armee2-libretro/scripts/build-deps-linux.sh "$CI_PROJECT_DIR/deps"
+
+# Nintendo Switch 2 (libounce): OpenGL ES through the frontend, no SDL, network or
+# fastmem. The image has neither the dependencies' versions nor plutosvg and
+# rapidyaml, so they are built first (build-deps-switch2.sh). allow_failure while
+# it is new.
+libretro-build-libounce-aarch64:
+  allow_failure: true
+  retry: 2
+  extends:
+    - .libretro-libounce-cmake-aarch64
+    - .core-defs
+  variables:
+    CORE_ARGS: >-
+      -DENABLE_LIBRETRO=ON
+      -DENABLE_QT_UI=OFF
+      -DENABLE_TESTS=OFF
+      -DUSE_VULKAN=OFF
+      -DENABLE_PARALLEL_GS=OFF
+      -DCMAKE_POLICY_VERSION_MINIMUM=3.18
+      -DCMAKE_PREFIX_PATH=$CI_PROJECT_DIR/deps
+      -DCMAKE_FIND_ROOT_PATH=$CI_PROJECT_DIR/deps
+  cache:
+    key:
+      files:
+        - armee2-libretro/scripts/build-deps-switch2.sh
+        - armee2-libretro/scripts/deps.versions
+      prefix: libounce-aarch64
+    paths:
+      - deps/
+  before_script:
+    - !reference [.libretro-libounce-cmake, before_script]
+    - MEMGB=$(awk '/MemTotal/{print int($2/1024/1024)}' /proc/meminfo); CAP=$((MEMGB/2)); [ "$CAP" -lt 1 ] && CAP=1; [ "$NUMPROC" -gt "$CAP" ] && NUMPROC=$CAP; [ "$NUMPROC" -lt 1 ] && NUMPROC=1; export NUMPROC
+    - |
+      if [ ! -f "$CI_PROJECT_DIR/deps/done" ]; then
+        (source $DEVKITPRO/switch2vars.sh && NPROCS=$NUMPROC bash armee2-libretro/scripts/build-deps-switch2.sh "$CI_PROJECT_DIR/deps") && rm -rf deps/build && touch deps/done
+      fi
